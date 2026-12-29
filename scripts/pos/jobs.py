@@ -175,6 +175,12 @@ def restore_test_job() -> str:
     return backup.restore_test()
 
 
+@job("calendar-pull")
+def calendar_pull_job() -> str:
+    from . import calendar_sync
+    return calendar_sync.pull_ical()
+
+
 def run_job(name: str) -> tuple[bool, str]:
     fn = REGISTRY[name]
     started = datetime.now().isoformat(timespec="seconds")

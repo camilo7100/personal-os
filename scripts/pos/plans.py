@@ -150,6 +150,31 @@ def progress(con, plan_id: int, today: str | None = None) -> dict:
             "late": late, "state": "sin datos" if not n else "al día" if late == 0 else "atrasado" if late > 3 else "casi al día"}
 
 
+def week_summary(con, today: str | None = None) -> dict:
+    """Estudio de la semana: minutos hechos en planes, avance de cada plan activo frente a lo previsto,
+    entregas de la maestría hechas y las que vienen en 7 días."""
+    today = today or date.today().isoformat()
+    d = date.fromisoformat(today)
+    since, ahead = (d - timedelta(days=7)).isoformat(), (d + timedelta(days=7)).isoformat()
+    done_min = con.execute("SELECT COALESCE(SUM(est_minutes),0) FROM plan_items WHERE status='done' AND date(done_at) > date(?) AND date(done_at) <= date(?)",
+                           (since, today)).fetchone()[0]
+    rows = []
+    for pl in con.execute("SELECT id, title, hours_per_week FROM plans WHERE status='active' ORDER BY id"):
+        pr = progress(con, pl["id"], today)
+        expected = con.execute("SELECT COUNT(*) FROM plan_items WHERE plan_id=? AND status!='skipped' AND scheduled_date<=?", (pl["id"], today)).fetchone()[0]
+        week_min = con.execute("SELECT COALESCE(SUM(est_minutes),0) FROM plan_items WHERE plan_id=? AND status='done' AND date(done_at) > date(?) "
+                               "AND date(done_at) <= date(?)", (pl["id"], since, today)).fetchone()[0]
+        rows.append({"id": pl["id"], "title": pl["title"], "percent": pr["percent"], "late": pr["late"], "state": pr["state"],
+                     "expected_percent": round(100 * expected / pr["items"]) if pr["items"] else 0,
+                     "week_minutes": week_min, "target_minutes": round((pl["hours_per_week"] or 0) * 60)})
+    tagged = "(',' || COALESCE(tags,'') || ',') LIKE '%,maestria,%'"
+    deliveries_done = con.execute(f"SELECT COUNT(*) FROM tasks WHERE {tagged} AND status='done' AND date(done_at) > date(?)", (since,)).fetchone()[0]
+    upcoming = [dict(r) for r in con.execute(
+        f"SELECT id, title, due_date FROM tasks WHERE {tagged} AND status IN ('todo','doing','blocked') AND due_date IS NOT NULL "
+        "AND due_date >= ? AND due_date <= ? ORDER BY due_date", (today, ahead))]
+    return {"minutes_7d": done_min, "plans": rows, "deliveries_done_7d": deliveries_done, "deliveries_next_7d": upcoming}
+
+
 def plan_today(con, today: str | None = None) -> list[dict]:
     """Ítems de hoy y atrasados (no hechos) de los planes activos: alimenta HOY."""
     today = today or date.today().isoformat()

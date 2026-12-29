@@ -18,6 +18,7 @@ DEFAULTS = {
     "birthday_days": [7, 0],          # otras personas: 7 días antes (informativo) y el mismo día (importante)
     "close_days": [30, 15, 0],        # familia y pareja (cumpleaños, aniversario, fechas especiales): 1 mes, 15 días y el día
     "application_days": 1,            # siguiente paso de una postulación
+    "application_followup_days": 10,  # sin respuesta N días después de postular: toca hacer seguimiento
     "habit_evening_hour": 20,         # después de esta hora avisa si una racha ≥ 3 está en riesgo
     "mail_backlog": 10,
     "inbox_backlog": 10,

@@ -1,7 +1,9 @@
 """Sincronización con Google Calendar de lo que NO puede depender de que el PC esté encendido.
 Este módulo decide QUÉ debe estar en el calendario y recuerda qué ya está; los eventos los crea Claude con el conector de
-Google Calendar (skill `calendar-sync`), porque los jobs de Windows no tienen credenciales de Google. Google avisa al celular solo."""
+Google Calendar (skill `calendar-sync`), porque los jobs de Windows no tienen credenciales de Google. Google avisa al celular solo.
+La lectura (Google → PERSONAL_OS) sí la hace un job, con la dirección secreta iCal (ver `pull_ical`)."""
 import json
+import re
 from datetime import date, datetime, timedelta
 
 import typer
@@ -158,3 +160,131 @@ def pull_cmd(file: str = typer.Argument(..., help="JSON con los eventos de Googl
         r = sync_back(con, events, s, e)
         c = agenda.cache_events(con, events, "primary", s, e)
     typer.echo(f"Google → PERSONAL_OS: {r['moved']} bloques movidos, {r['removed']} quitados · {c['events']} eventos en la copia local")
+
+
+# ---------- Google → PERSONAL_OS sin Claude: la «dirección secreta en formato iCal» de cada calendario ----------
+# Solo lectura. La dirección es un secreto (quien la tenga ve el calendario): vive en el Administrador de credenciales, nunca en
+# config ni en Git. El job `calendar-pull` la lee cada hora: bloques movidos/borrados vuelven a las tareas, la copia local se
+# refresca y Coursera se compara una vez al día (si hay cambios, propone y tú decides con /coursera si|no, como antes).
+ICAL_SERVICE = "pos"
+ICAL_SOURCES = "ical:sources"
+PRIMARY = "primary"  # el calendario donde PERSONAL_OS crea los bloques ⏱ (el único que se usa para «seguir» lo que mueves)
+
+
+def ical_sources(con) -> list[str]:
+    r = con.execute("SELECT value FROM meta WHERE key=?", (ICAL_SOURCES,)).fetchone()
+    return json.loads(r["value"]) if r else []
+
+
+def ical_url(name: str) -> str | None:
+    import keyring
+    return keyring.get_password(ICAL_SERVICE, f"ical-{name}")
+
+
+def ical_add(con, name: str, url: str) -> None:
+    import keyring
+    name = name.strip().lower()
+    if not re.fullmatch(r"[a-z0-9_-]{1,30}", name):
+        raise ValueError("nombre: letras, números, - o _ (p. ej. primary, coursera)")
+    if not url.strip().lower().startswith("https://"):
+        raise ValueError("la dirección debe empezar por https:// (Google: Configuración del calendario → Dirección secreta en formato iCal)")
+    keyring.set_password(ICAL_SERVICE, f"ical-{name}", url.strip())
+    names = [n for n in ical_sources(con) if n != name] + [name]
+    con.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?,?)", (ICAL_SOURCES, json.dumps(names)))
+    db.audit(con, "calendar.ical_add", "WRITE", name, detail="dirección guardada en el Administrador de credenciales")
+
+
+def ical_remove(con, name: str) -> bool:
+    import keyring
+    names = ical_sources(con)
+    if name not in names:
+        return False
+    try:
+        keyring.delete_password(ICAL_SERVICE, f"ical-{name}")
+    except Exception:
+        pass
+    con.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?,?)", (ICAL_SOURCES, json.dumps([n for n in names if n != name])))
+    con.execute("DELETE FROM gcal_events WHERE calendar=?", (name,))
+    db.audit(con, "calendar.ical_remove", "WRITE", name)
+    return True
+
+
+def pull_ical(today: date | None = None, reader=None) -> str:
+    """Lo que hacía Claude cada 2 h con el conector, ahora como job: `calendar pull` + `agenda cache` + revisión de Coursera."""
+    from . import agenda, coursera, ical, notify
+    reader = reader or ical.read
+    today = today or date.today()
+    s, e = today.isoformat(), (today + timedelta(days=HORIZON_DAYS)).isoformat()
+    with db.session() as con:
+        names = ical_sources(con)
+    if not names:
+        return "sin calendarios iCal configurados (pos calendar ical-add primary)"
+    fetched: dict[str, list[dict]] = {}
+    errors = []
+    for name in names:
+        url = ical_url(name)
+        if not url:
+            errors.append(f"{name}: falta la dirección en el Administrador de credenciales")
+            continue
+        try:
+            fetched[name] = reader(url, today - timedelta(days=7), today + timedelta(days=HORIZON_DAYS))
+        except Exception as ex:  # nunca se registra la dirección: es un secreto
+            errors.append(f"{name}: {type(ex).__name__}")
+    if not fetched:
+        raise RuntimeError("no se pudo leer ningún calendario: " + "; ".join(errors))
+    parts = []
+    with db.session() as con:
+        for name, events in fetched.items():
+            if name == PRIMARY:
+                if events or not con.execute("SELECT 1 FROM calendar_sync WHERE key LIKE 'block:%' AND date BETWEEN ? AND ?", (s, e)).fetchone():
+                    r = sync_back(con, events, s, e)
+                    parts.append(f"bloques: {r['moved']} movidos, {r['removed']} quitados")
+                else:  # calendario vacío con bloques conocidos: más probable un error de lectura que un borrado masivo
+                    errors.append(f"{name}: llegó vacío; no toco los bloques")
+            c = agenda.cache_events(con, events, name, s, e)
+            parts.append(f"{name}: {c['events']} eventos")
+        all_events = [ical.flat(ev) for evs in fetched.values() for ev in evs]
+        proposal_waiting = con.execute("SELECT 1 FROM meta WHERE key='coursera:proposal'").fetchone()
+        if not proposal_waiting and coursera.is_due(con, today) and any(coursera.parse(ev) for ev in all_events):
+            st = coursera.propose(con, all_events, today.isoformat(), today)
+            parts.append(f"coursera: {len(st['changes'])} cambio(s) propuestos" if st["changes"] else "coursera: sin cambios")
+        con.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('ical:last_ok', ?)", (datetime.now().isoformat(timespec="seconds"),))
+    notify.flush_pending()
+    msg = " · ".join(parts)
+    if errors:
+        msg += " · avisos: " + "; ".join(errors)
+    return msg
+
+
+@app.command("ical-add")
+def ical_add_cmd(name: str = typer.Argument("primary", help="primary = tu calendario principal (donde van los bloques); otros: coursera, …")) -> None:
+    """Guarda la dirección secreta iCal de un calendario (se pide oculta: no queda en el historial de la consola)."""
+    url = typer.prompt("Pega la dirección secreta en formato iCal", hide_input=True)
+    try:
+        with db.session() as con:
+            ical_add(con, name, url)
+    except ValueError as ex:
+        raise typer.BadParameter(str(ex))
+    typer.echo(f"ok: «{name}» guardado. Pruébalo con: pos calendar ical-pull")
+
+
+@app.command("ical-list")
+def ical_list_cmd() -> None:
+    with db.session() as con:
+        names = ical_sources(con)
+        last = con.execute("SELECT value FROM meta WHERE key='ical:last_ok'").fetchone()
+    for n in names:
+        typer.echo(f"{n:<12} {'dirección guardada' if ical_url(n) else 'FALTA la dirección'}")
+    typer.echo(f"última lectura correcta: {last['value'] if last else 'nunca'}" if names else "(ninguno) — pos calendar ical-add primary")
+
+
+@app.command("ical-remove")
+def ical_remove_cmd(name: str) -> None:
+    with db.session() as con:
+        typer.echo("ok" if ical_remove(con, name) else f"no existe «{name}»")
+
+
+@app.command("ical-pull")
+def ical_pull_cmd() -> None:
+    """Lo mismo que hace el job `calendar-pull` cada hora."""
+    typer.echo(pull_ical())

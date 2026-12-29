@@ -156,10 +156,18 @@ def store_message(con, account: str, folder: str, msg, rules: dict) -> bool:
     name, addr = parseaddr(str(msg.get("From", "")))
     body = _body(msg)
     cat, needs, why = classify(msg, rules)
-    con.execute(
+    subject = str(msg.get("Subject", ""))[:300]
+    eid = con.execute(
         "INSERT INTO emails(account, message_id, folder, date, from_addr, from_name, subject, snippet, body_text, category, needs_claude, reason) "
         "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-        (account, mid, folder, date, addr.lower(), name, str(msg.get("Subject", ""))[:300], body[:300], body[:6000], cat, needs, why))
+        (account, mid, folder, date, addr.lower(), name, subject, body[:300], body[:6000], cat, needs, why)).lastrowid
+    if cat not in ("security", "finance"):  # las confirmaciones de los portales llegan como envío masivo: también cuentan
+        from . import career
+        res = career.from_email(con, eid, subject, body, name, addr.lower(), date)
+        if res and res["event"] not in ("duplicate", "ignored"):
+            # una confirmación ya quedó en el tablero; una entrevista o un rechazo sí merecen que los mires
+            con.execute("UPDATE emails SET category='career', needs_claude=?, reason=? WHERE id=?",
+                        (0 if res["event"] == "applied" else 1, f"postulación: {res['event']} ({res['company']})", eid))
     return True
 
 
