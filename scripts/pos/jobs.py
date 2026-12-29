@@ -133,6 +133,12 @@ def panel_job() -> str:
     return panel.run_job()
 
 
+@job("calendar-pull")
+def calendar_pull_job() -> str:
+    from . import calendar_sync
+    return calendar_sync.pull_ical()
+
+
 @job("telegram-capture")
 def telegram_job() -> str:
     from . import telegram

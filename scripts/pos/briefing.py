@@ -6,7 +6,7 @@ from pathlib import Path
 
 import typer
 
-from . import agenda, db, life, money, notify, planner, plans
+from . import agenda, career, db, life, money, notify, planner, plans
 
 app = typer.Typer(help="Briefing y revisiones", no_args_is_help=True)
 OUT = db.DATA_DIR / "briefings"
@@ -52,11 +52,36 @@ def gather(con, today: str | None = None) -> dict:
         "repos_dirty": q("SELECT name, dirty FROM repos WHERE dirty>0 ORDER BY dirty DESC"),
         "money": money.month_summary(con, today[:7]),
         "subscriptions_monthly": life.monthly_cost(con),
+        "career_week": career.week_summary(con, today),
+        "study_week": plans.week_summary(con, today),
     }
 
 
 def _list(title: str, items: list[str]) -> list[str]:
     return [f"### {title}", *(items or ["- (nada)"]), ""]
+
+
+def career_study_lines(g: dict) -> list[str]:
+    """Revisión semanal: cómo vas en la búsqueda de empleo y en el estudio (sin secciones vacías)."""
+    L: list[str] = []
+    c, st = g.get("career_week") or {}, g.get("study_week") or {}
+    if c and (c["active"] or c["applied_7d"] or c["rejected_7d"]):
+        items = [f"- postulaciones enviadas: **{c['applied_7d']}** · entrevistas: **{c['interviews_7d']}** · rechazos: {c['rejected_7d']} · activas: {c['active']}"]
+        items += [f"- 🎯 entrevista abierta: {i['company']} ({i['role']})" for i in c["interviews_open"][:5]]
+        items += [f"- 📨 seguimiento {f['next_step_date']}: {f['company']} ({f['role']})" for f in c["follow_ups"][:5]]
+        if not c["applied_7d"] and not c["interviews_open"]:
+            items.append("- Esta semana no salió ninguna postulación.")
+        L += _list("Carrera", items)
+    if st and (st["plans"] or st["deliveries_next_7d"] or st["minutes_7d"]):
+        h = lambda m: f"{m / 60:.1f} h".replace(".0 h", " h")  # noqa: E731
+        items = [f"- estudiado en planes: **{h(st['minutes_7d'])}** · entregas de la maestría hechas: {st['deliveries_done_7d']}"]
+        for p in st["plans"]:
+            mark = "✅" if p["late"] == 0 else "⚠"
+            items.append(f"- {mark} **{p['title']}**: {p['percent']}% hecho (previsto {p['expected_percent']}%) · "
+                         f"{h(p['week_minutes'])} de {h(p['target_minutes'])} esta semana" + (f" · {p['late']} atrasados" if p["late"] else ""))
+        items += [f"- 📚 entrega {t['due_date']}: {t['title']}" for t in st["deliveries_next_7d"][:6]]
+        L += _list("Estudio", items)
+    return L
 
 
 def render(kind: str, g: dict) -> str:
@@ -72,6 +97,7 @@ def render(kind: str, g: dict) -> str:
     else:
         L += _list("Completado en 7 días", [t(r) for r in g["done_7d"]]) + _list("Sigue abierto y vencido", [t(r) for r in g["overdue"]])
         L += _list("Proyectos bloqueados", [f"- {p['name']} — {p['next_milestone'] or ''}" for p in g["blocked_projects"]])
+        L += career_study_lines(g)
         m = g["money"]
         L += _list(f"Finanzas {m['month']}", [f"- ingresos {m['income']:,.0f} · gastos {m['expense']:,.0f} · neto {m['net']:,.0f}",
                                              f"- suscripciones: {g['subscriptions_monthly']:,.0f}/mes"])

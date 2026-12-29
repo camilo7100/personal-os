@@ -1,6 +1,6 @@
-"""Tareas y sesiones de la maestría desde el calendario de Coursera. Claude lee ese calendario con el conector de Google Calendar
-(los jobs no tienen credenciales de Google) y entrega los eventos en un JSON. Coursera cambia poco (cada ~2 meses): NO se revisa a diario;
-cada 30 días Claude compara y PROPONE los cambios (alerta + /coursera si|no) y solo se aplican si el usuario acepta."""
+"""Tareas y sesiones de la maestría desde el calendario de Coursera. Los eventos llegan del job `calendar-pull` (dirección secreta iCal)
+o, si no está configurado, de Claude con el conector de Google Calendar (JSON). Coursera cambia poco (cada ~2 meses): NO se revisa a diario;
+cada 30 días se compara y se PROPONEN los cambios (alerta + /coursera si|no) y solo se aplican si el usuario acepta."""
 import json
 import re
 from datetime import date, datetime, timedelta, timezone

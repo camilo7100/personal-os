@@ -22,6 +22,7 @@ $jobs = @(
   @{ Name = 'notes-index';      Trigger = (& $every (New-TimeSpan -Hours 1)) },
   @{ Name = 'statements';       Trigger = (& $every (New-TimeSpan -Hours 6)) },
   @{ Name = 'panel';            Trigger = (& $every (New-TimeSpan -Hours 3)) },
+  @{ Name = 'calendar-pull';    Trigger = (& $every (New-TimeSpan -Hours 1)) },
   @{ Name = 'repos-scan';       Trigger = (& $daily '12:00') },
   @{ Name = 'briefing';         Trigger = (& $daily '07:00'); Wake = $true },
   @{ Name = 'evening-review';   Trigger = (& $daily '21:00'); Wake = $true },

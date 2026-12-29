@@ -100,6 +100,14 @@ def weekly(g: dict) -> str:
     m = g.get("money") or {}
     if m.get("expense") or m.get("income"):
         L += [f"💰 {m['month']}: gastos {m['expense']:,.0f} · ingresos {m['income']:,.0f} · neto {m['net']:,.0f}"]
+    c, st = g.get("career_week") or {}, g.get("study_week") or {}
+    if c and (c.get("active") or c.get("applied_7d")):
+        L += [f"💼 Empleo: {c['applied_7d']} postulaciones · {c['interviews_7d']} entrevistas · {c['rejected_7d']} rechazos"]
+        L += [f"   📨 Seguimiento: {f['company']} ({short(f['next_step_date'])})" for f in c.get("follow_ups", [])[:3]]
+    if st and (st.get("plans") or st.get("minutes_7d")):
+        late = [p["title"] for p in st["plans"] if p["late"]]
+        L += [f"📚 Estudio: {st['minutes_7d'] / 60:.1f} h en planes" + (f" · atrasado: {', '.join(late[:2])}" if late else " · al día")]
+        L += [f"   Entrega {short(t['due_date'])}: {t['title'][:50]}" for t in st.get("deliveries_next_7d", [])[:3]]
     if g["overdue"]:
         L += ["", "Para ponerte al día:", *_items(g["overdue"], today)]
     if g["next7"]:
