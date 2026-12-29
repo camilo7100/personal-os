@@ -240,10 +240,13 @@ def week_summary(con, today: str | None = None) -> dict:
 
 
 @app.command("from-mail")
-def from_mail_cmd(days: int = typer.Option(60, help="Revisa los correos ya guardados de los últimos N días")) -> None:
-    """Pasa por el tablero los correos ya guardados (útil la primera vez; después lo hace solo el job mail-ingest)."""
+def from_mail_cmd(days: int = typer.Option(60, help="Revisa los correos ya guardados de los últimos N días"),
+                  apply: bool = typer.Option(False, "--apply", help="Escribe en el tablero. Sin esta opción solo muestra lo que haría.")) -> None:
+    """Pasa por el tablero los correos ya guardados (útil la primera vez; después lo hace solo el job mail-ingest).
+    Por defecto es una prueba en seco: muestra los cambios y no guarda nada. Con --apply los guarda."""
     n = 0
-    with db.session() as con:
+    con = db.connect()
+    try:
         rows = con.execute("SELECT id, date, from_addr, from_name, subject, body_text FROM emails WHERE date >= date('now', ?) ORDER BY date",
                            (f"-{days} day",)).fetchall()
         for r in rows:
@@ -251,5 +254,14 @@ def from_mail_cmd(days: int = typer.Option(60, help="Revisa los correos ya guard
             if res and res["event"] not in ("duplicate", "ignored"):
                 con.execute("UPDATE emails SET category='career' WHERE id=?", (r["id"],))
                 n += 1
-                typer.echo(f"{res['event']:<9} {res['company']} — {res['role'] or '(cargo por confirmar)'}")
-    typer.echo(f"{n} cambio(s) en el tablero desde {len(rows)} correos")
+                typer.echo(f"{res['event']:<9} {res['company']} — {res['role'] or '(cargo por confirmar)'}  (correo #{r['id']}, {(r['date'] or '')[:10]})")
+        if apply:
+            con.commit()
+        else:
+            con.rollback()
+    finally:
+        con.close()
+    if apply:
+        typer.echo(f"{n} cambio(s) guardados en el tablero desde {len(rows)} correos")
+    else:
+        typer.echo(f"PRUEBA EN SECO: {n} cambio(s) posibles desde {len(rows)} correos; no se guardó nada. Para guardarlos: pos career from-mail --days {days} --apply")

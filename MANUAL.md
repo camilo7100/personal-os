@@ -12,7 +12,7 @@ PERSONAL_OS es un portal local (`http://127.0.0.1:8765`) sobre una base SQLite. 
 
 ## Vida y trabajo
 - **Correo** — correos clasificados por reglas (seguridad, finanzas, empleo, estudio, promoción…); solo lo que importa se marca para revisión.
-- **Carrera** — empresas y postulaciones. Se llena sola con los correos de los portales (LinkedIn, Computrabajo, Workday, Greenhouse…): confirmación, entrevista o rechazo; a los 10 días sin respuesta te avisa para hacer seguimiento. La primera vez: `pos career from-mail --days 90`.
+- **Carrera** — empresas y postulaciones. Se llena sola con los correos de los portales (LinkedIn, Computrabajo, Workday, Greenhouse…): confirmación, entrevista o rechazo; a los 10 días sin respuesta te avisa para hacer seguimiento. La primera vez: `pos career from-mail --days 90` muestra lo que haría sin guardar nada; si te sirve, repite con `--apply`.
 - **Finanzas** — importación de extractos (xlsx/pdf/csv), categorías por reglas, ingresos solo por trabajo, traslados entre cuentas fuera de ingresos y gastos, patrimonio, tarjetas, resumen por mes y por año.
 - **Vida y documentos** — documentos con vencimiento (crean tareas a 30 y 15 días), suscripciones, personas y fechas especiales.
 

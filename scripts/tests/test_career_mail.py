@@ -122,3 +122,23 @@ def test_weekly_review_stays_quiet_without_data(db_):
     with db_.session() as con:
         text = briefing.render("weekly", briefing.gather(con))
     assert "### Carrera" not in text and "### Estudio" not in text
+
+
+def test_from_mail_cli_is_dry_run_unless_apply(db_):
+    from typer.testing import CliRunner
+    from pos.cli import app
+    now = date.today().isoformat()
+    with db_.session() as con:
+        con.execute("INSERT INTO emails(account, message_id, date, from_addr, from_name, subject, body_text) VALUES (?,?,?,?,?,?,?)",
+                    ("personal", "<m1>", now, "jobs-noreply@linkedin.com", "LinkedIn", "Camilo, your application was sent to Rappi", ""))
+    r = CliRunner()
+    out = r.invoke(app, ["career", "from-mail", "--days", "30"]).stdout
+    assert "PRUEBA EN SECO" in out and "Rappi" in out
+    with db_.session() as con:
+        assert con.execute("SELECT COUNT(*) FROM applications").fetchone()[0] == 0
+        assert con.execute("SELECT category FROM emails").fetchone()[0] != "career"
+        assert not con.execute("SELECT 1 FROM audit_log WHERE action='career.mail'").fetchone()
+    out = r.invoke(app, ["career", "from-mail", "--days", "30", "--apply"]).stdout
+    assert "guardados" in out
+    with db_.session() as con:
+        assert con.execute("SELECT COUNT(*) FROM applications").fetchone()[0] == 1
