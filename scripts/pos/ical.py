@@ -274,4 +274,3 @@ def read(url: str, window_start: date, window_end: date) -> list[dict]:
     if "BEGIN:VCALENDAR" not in text[:2000]:  # una página de error o de inicio de sesión no es un calendario vacío
         raise ValueError("la respuesta no es un calendario iCal (¿se restableció la dirección secreta?)")
     return expand(parse(text), window_start, window_end)
-

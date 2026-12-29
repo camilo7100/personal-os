@@ -42,18 +42,21 @@ foreach ($m in [regex]::Matches($text, '(?m)^diff --git a/docs/([^ ]+) ')) {
 $tmp = Join-Path $env:TEMP "pos-pr-ajustado.diff"
 [IO.File]::WriteAllText($tmp, $text, (New-Object Text.UTF8Encoding($false)))
 
-# 2) Prueba en seco (contra el índice de Git, que no depende de los finales de línea de Windows)
+# 2) Prueba en seco del CÓDIGO (contra el índice de Git, que no depende de los finales de línea de Windows).
+#    Los documentos (MANUAL, DECISIONS, JOBS…) de la versión pública son distintos a los tuyos: van aparte y son opcionales.
+$docs = @('--exclude=MANUAL.md', '--exclude=DECISIONS.md', '--exclude=JOBS.md', '--exclude=README.md', '--exclude=docs/*')
+$onlyDocs = @('--include=MANUAL.md', '--include=DECISIONS.md', '--include=JOBS.md', '--include=docs/*')
 $mode = $null
 foreach ($try in @(@('--cached'), @('--cached', '--ignore-whitespace'))) {
-  git apply --check @try $tmp 2>&1 | Out-Null
+  git apply --check @try @docs $tmp 2>&1 | Out-Null
   if ($LASTEXITCODE -eq 0) { $mode = $try; break }
 }
 if (-not $mode) {
-  Write-Host "`nEstos archivos no encajan con tu código actual:" -ForegroundColor Yellow
-  git apply --check --cached --ignore-whitespace $tmp
+  Write-Host "`nEstos archivos de código no encajan con tu versión:" -ForegroundColor Yellow
+  git apply --check --cached --ignore-whitespace @docs $tmp
   if (-not $Reject) { Fail "corre otra vez con -Reject para aplicar el resto y dejar <archivo>.rej con lo que no encaja (o pásale a Claude la salida de arriba)." }
 }
-"prueba en seco: " + $(if ($mode) { 'todo encaja' } else { 'aplicaré lo que encaja (-Reject)' })
+"prueba en seco del código: " + $(if ($mode) { 'todo encaja' } else { 'aplicaré lo que encaja (-Reject)' })
 
 # 3) Respaldo de la base de datos (no está en Git)
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
@@ -64,17 +67,20 @@ foreach ($f in @('data\pos.db', 'data\pos.db-wal', 'data\pos.db-shm')) {
 # 4) Rama nueva y aplicación
 git switch -c $Branch | Out-Null
 if ($mode) {
-  git apply @mode $tmp
+  git apply @mode @docs $tmp
   git checkout -- .                  # escribe en la carpeta lo que quedó en el índice (con tus finales de línea)
 } else {
-  git apply --reject --ignore-whitespace $tmp
-  git add -A
+  git apply --reject --ignore-whitespace @docs $tmp
 }
-git add -A
+git apply --reject --ignore-whitespace @onlyDocs $tmp 2>&1 | Out-Null   # documentos: lo que encaje; el resto queda en .rej
+git add -A -- . ':!*.rej'
 git commit -q -m "Aplica cambios del PR público (personal-os) en $Branch"
 "cambios aplicados y guardados en la rama '$Branch' (tu rama '$original' sigue igual)"
 $rej = Get-ChildItem -Recurse -Filter *.rej -ErrorAction SilentlyContinue
-if ($rej) { Write-Host "`nPartes que NO encajaron (revísalas antes de usar la rama):" -ForegroundColor Yellow; $rej | ForEach-Object { " - $($_.FullName)" } }
+if ($rej) {
+  Write-Host "`nPartes que NO encajaron (los .md son solo documentación; un .py o .ps1 sí hay que resolverlo antes de usar la rama):" -ForegroundColor Yellow
+  $rej | ForEach-Object { " - $($_.FullName)" }
+}
 
 # 5) Pruebas
 if (-not $Python) {
@@ -96,6 +102,7 @@ Siguiente paso (cuando estés conforme):
 Deshacer:
   git switch $original
   git branch -D $Branch
+  (borra los .rej que hayan quedado, si los hubo)
   powershell -File automation\Register-Jobs.ps1      # si ya los habías registrado: quita los jobs que ya no existen
   (la copia de la base quedó en data\pos.db.antes-$Branch-$stamp; solo hace falta si ya corriste los jobs nuevos)
 "@

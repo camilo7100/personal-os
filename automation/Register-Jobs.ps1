@@ -15,6 +15,7 @@ $sunday = { param($at) New-ScheduledTaskTrigger -Weekly -DaysOfWeek Sunday -At $
 $jobs = @(
   @{ Name = 'health';           Trigger = (& $every (New-TimeSpan -Hours 1)) },
   @{ Name = 'mail-ingest';      Trigger = (& $every (New-TimeSpan -Minutes 30)) },
+  @{ Name = 'calendar-pull';    Trigger = (& $every (New-TimeSpan -Hours 1)) },
   @{ Name = 'telegram-capture'; Trigger = (& $every (New-TimeSpan -Minutes 2)) },
   @{ Name = 'media-watch';      Trigger = (& $every (New-TimeSpan -Minutes 10)) },
   @{ Name = 'inbox-triage';     Trigger = (& $every (New-TimeSpan -Hours 1)) },
@@ -22,7 +23,6 @@ $jobs = @(
   @{ Name = 'notes-index';      Trigger = (& $every (New-TimeSpan -Hours 1)) },
   @{ Name = 'statements';       Trigger = (& $every (New-TimeSpan -Hours 6)) },
   @{ Name = 'panel';            Trigger = (& $every (New-TimeSpan -Hours 3)) },
-  @{ Name = 'calendar-pull';    Trigger = (& $every (New-TimeSpan -Hours 1)) },
   @{ Name = 'repos-scan';       Trigger = (& $daily '12:00') },
   @{ Name = 'briefing';         Trigger = (& $daily '07:00'); Wake = $true },
   @{ Name = 'evening-review';   Trigger = (& $daily '21:00'); Wake = $true },
